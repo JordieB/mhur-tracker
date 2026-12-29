@@ -256,3 +256,69 @@ test('invalid timeline data is dropped without changing the rest of the match',(
     assert.deepEqual(row,without(m,'performance'),name);
   }
 });
+
+test('matches with equal totals two minutes apart keep their own timelines',async()=>{
+  const {backup,match}=await makeBackup();
+  const next={...clone(match),id:'synthetic-002',at:match.at+120000};
+  next.performance.changes[0][0]=50;
+  backup.matches.push(next);
+  const restored=clone(createContext().h.importBackup(backup));
+  assert.deepEqual(restored.ms,[match,next]);
+  assert.equal(restored.skipped,0);
+});
+test('backup preserves same-second consecutive numeric changes even if the plot rejects them',()=>{
+  const m=makeMatch(createContext().h);
+  m.performance.changes.splice(1,0,[51,0,300]);
+  m.performance.minutes[1][1]=300;
+  assert.equal(createContext().h.validTrace(
+    [...m.performance.initial,...m.performance.changes].filter(r=>r[1]<2).sort((a,b)=>a[0]-b[0]),
+    m.dmg,m.kos),false);
+  assert.deepEqual(importOne(m).performance,m.performance);
+});
+test('legitimate bounds preserve 61 minute samples, 600 changes and time 3600',()=>{
+  const m=makeMatch(createContext().h);
+  m.secs=3600;
+  m.performance={
+    char:m.char,minutes:Array.from({length:61},(_,i)=>[i,i*10,0,0]),
+    changes:Array.from({length:600},(_,i)=>[(i+1)*6,0,i+1]),
+    initial:[[0,0,0],[0,1,0],[0,2,0]],deaths:40,revives:40,lastAssists:2
+  };
+  assert.deepEqual(importOne(m).performance,m.performance);
+});
+
+function observeLongRun(match,readings) {
+  const {h}=createContext();
+  const run=h.start(match.char);
+  const base=1000000; // Synthetic wall-clock origin, positive like Date.now().
+  for(const [seconds,values] of readings)h.observe(run,values,base+seconds*1000);
+  return clone(h.finish(run,match));
+}
+test('the maximum KO assist count is kept',()=>{
+  const m=makeMatch(createContext().h);
+  m.koAssists=99;
+  m.performance={char:m.char,minutes:[[0,0,0,99]],changes:[],initial:[[0,2,99]],lastAssists:99};
+  assert.deepEqual(importOne(m),m);
+});
+test('the HUD reader preserves a change after one hour while capping minute rows',()=>{
+  const m=makeMatch(createContext().h);
+  Object.assign(m,{dmg:130,kos:0,koAssists:0,secs:3600});
+  m.performance=observeLongRun(m,[
+    [0,[0,0,0]],[1,[0,0,0]],[2,[100,0,0]],[3,[100,0,0]],
+    [3601,[100,0,0]],[3602,[130,0,0]],[3603,[130,0,0]]
+  ]);
+  assert.deepEqual(m.performance.changes,[[2,0,100],[3602,0,130]]);
+  assert.deepEqual(m.performance.minutes,[[0,0,0,0],[60,100,0,0]]);
+  assert.deepEqual(importOne(m).performance,m.performance);
+});
+test('the HUD reader preserves a first assist observation after one hour',()=>{
+  const m=makeMatch(createContext().h);
+  Object.assign(m,{dmg:100,kos:0,koAssists:2,secs:3600});
+  m.performance=observeLongRun(m,[
+    [0,[0,0,null]],[1,[0,0,null]],[2,[100,0,null]],[3,[100,0,null]],
+    [3600,[100,0,null]],[3601,[100,0,2]],[3602,[100,0,2]]
+  ]);
+  assert.deepEqual(m.performance.initial,[[0,0,0],[0,1,0],[3601,2,2]]);
+  assert.deepEqual(m.performance.changes,[[2,0,100]]);
+  assert.deepEqual(m.performance.minutes,[[0,0,0,null],[60,100,0,2]]);
+  assert.deepEqual(importOne(m).performance,m.performance);
+});
