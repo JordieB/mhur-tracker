@@ -107,3 +107,29 @@ test('Undo can retry restoring matches after a save error',async()=>{
   const {state}=await tracker(app.disk);
   assert.deepEqual(Array.from(state.matches,m=>m.id),['before','after']);
 });
+
+// The main process serializes writes to each file. Hold one queue open.
+function hold(api,key){
+  let release;
+  let writes=new Promise(resolve=>release=resolve);
+  const save=api.save;
+  api.save=(k,v)=>{
+    if(k!==key)return save(k,v);
+    const copy=structuredClone(v);
+    return writes=writes.then(()=>save(k,copy));
+  };
+  return ()=>{release();return writes};
+}
+
+test('an import started during Undo skips the match being restored',async()=>{
+  const app=await tracker(undefined,{name:'old.json',text:JSON.stringify({app:backup.app,matches:[match]})});
+  await app.clear();
+  const release=hold(app.api,'matches');
+  const undo=app.messages.pop().action.fn(),importing=app.importFile();
+  await new Promise(setImmediate);
+  await release();
+  await Promise.all([undo,importing]);
+  assert.equal(app.state.matches.length,1);
+  assert.equal((await tracker(app.disk)).state.matches.length,1);
+  assert.match(app.messages.at(-1).text,/already here/);
+});

@@ -2127,6 +2127,7 @@ $('#impBtn').onclick=async()=>{
   const np=Object.keys(r.portraits).length;
   if(!r.ms.length&&!np&&!r.added.length&&!(r.builds?.builds||[]).some(b=>b&&!buildOf(cleanBuild(b)?.id)))return toast(r.skipped?`Nothing new: all ${r.skipped} matches are already here.`:'Nothing to add from that file.');
   const button=$('#impBtn');if(button.disabled)return;
+  const history=S.matches;
   const before={builds:S.builds,spCustom:S.spCustom},cur={...S.cur};
   // Builds: tags from a CSV's build column, or the builds a backup file carries.
   let nb=0;
@@ -2161,10 +2162,19 @@ $('#impBtn').onclick=async()=>{
       await API.save('portraits',portraits);
       S.portraits=portraits;
     }
-    if(r.ms.length)await saveHistory(ms=>[...ms,...r.ms]);
+    if(r.ms.length){
+      const pending=r.ms;
+      await saveHistory(ms=>{
+        // Undo or a new match may have changed the history since the file was read.
+        r.ms=ms===history?pending:pending.filter(m=>!dupe(m,ms));
+        return [...ms,...r.ms];
+      });
+      r.skipped+=pending.length-r.ms.length;
+    }
   }catch(e){render();return saveErr(e)}
   finally{button.disabled=false}
   render();
+  if(!r.ms.length&&!np&&!nb&&!r.added.length&&r.skipped)return toast(`Nothing new: all ${r.skipped} matches are already here.`);
   const bits=[`Added ${r.ms.length} ${r.ms.length===1?'match':'matches'}`];if(nb)bits.push(`${nb} ${nb===1?'build':'builds'}`);if(np)bits.push(`${np} ${np===1?'portrait':'portraits'}`);if(r.added.length)bits.push(`${r.added.length} added ${r.added.length===1?'character':'characters'}`);
   toast(bits.join(', ')+(r.skipped?`. Skipped ${r.skipped} already here.`:'.'));
 };
