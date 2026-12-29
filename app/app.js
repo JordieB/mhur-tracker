@@ -828,7 +828,7 @@ function cleanBuild(b){
   const sp=[...new Set(b.sp.filter(x=>typeof x==='string'&&x))].slice(0,2);
   return {id:bKey(b.char,sp),char:b.char,sp,costume:String(b.costume||'').slice(0,80),pic:okImg(b.pic)?b.pic:'',hide:!!b.hide,at:Number(b.at)||Date.now(),src:b.src==='auto'?'auto':'hand'};
 }
-function applyBuilds(d){
+function applyBuilds(d,matches=S.matches){
   d=d||{};
   S.spCustom=Array.isArray(d.spCustom)?d.spCustom.filter(s=>s&&typeof s.id==='string'&&/^x-/.test(s.id)&&s.name).map(s=>({id:s.id,name:String(s.name).slice(0,60)})):[];
   const seen=new Set();S.builds=[];
@@ -836,7 +836,7 @@ function applyBuilds(d){
   // A match tagged with a build the file doesn't have (lost, or from an older backup): its tag says
   // which character and specials it was, so put the build back.
   let fixed=false;
-  for(const m of S.matches){
+  for(const m of matches){
     if(!m.build||buildOf(m.build))continue;
     const i=m.build.lastIndexOf('|'),rest=m.build.slice(i+1);
     if(i<1){m.build=null;continue}
@@ -846,11 +846,11 @@ function applyBuilds(d){
   return fixed;
 }
 // The build for these two specials (made if it's new). src: 'auto' when read from the game.
-function ensureBuild(char,sp,src){
+function ensureBuild(char,sp,src,persist=true){
   const id=bKey(char,[...new Set(sp)].slice(0,2));
   let b=buildOf(id);
-  if(!b){b=cleanBuild({char,sp,src});S.builds=[...S.builds,b];saveBuilds()}
-  else if(b.hide&&src==='auto'){b.hide=false;saveBuilds()}   // seen equipped again: show it again
+  if(!b){b=cleanBuild({char,sp,src});S.builds=[...S.builds,b];if(persist)saveBuilds()}
+  else if(b.hide&&src==='auto'){b.hide=false;if(persist)saveBuilds()}   // seen equipped again: show it again
   return b.id;
 }
 function setCur(char,id){
@@ -2105,7 +2105,7 @@ function buildFromCsv(char,text,costume){
   const sp=/^no special tunings$/i.test(text)?[]:text.split(/\s*\+\s*/).filter(Boolean).slice(0,2).map(n=>{
     const k=n.toLowerCase(),s=[...SPX,...S.spCustom].find(x=>x.name.toLowerCase()===k);if(s)return s.id;
     const id='x-'+slug(n);if(!spById(id))S.spCustom=[...S.spCustom,{id,name:n.slice(0,60)}];return id});
-  const id=ensureBuild(char,sp,'hand'),b=buildOf(id);
+  const id=ensureBuild(char,sp,'hand',false),b=buildOf(id);
   if(costume&&!b.costume)b.costume=costume.slice(0,80);
   return id;
 }
@@ -2126,18 +2126,44 @@ $('#impBtn').onclick=async()=>{
   catch(e){return toast(e instanceof SyntaxError?"That file isn't a tracker backup.":e.message)}
   const np=Object.keys(r.portraits).length;
   if(!r.ms.length&&!np&&!r.added.length&&!(r.builds?.builds||[]).some(b=>b&&!buildOf(cleanBuild(b)?.id)))return toast(r.skipped?`Nothing new: all ${r.skipped} matches are already here.`:'Nothing to add from that file.');
-  if(r.added.length){S.custom=[...S.custom,...r.added];saveState()}
+  const button=$('#impBtn');if(button.disabled)return;
+  const before={builds:S.builds,spCustom:S.spCustom},cur={...S.cur};
   // Builds: tags from a CSV's build column, or the builds a backup file carries.
   let nb=0;
-  if(r.csvBuilds?.length){const keep=new Set(r.ms);for(const [m,bn,cos] of r.csvBuilds)if(keep.has(m))m.build=buildFromCsv(m.char,bn,cos);saveBuilds()}
+  if(r.csvBuilds?.length){
+    S.builds=S.builds.map(b=>({...b}));
+    const keep=new Set(r.ms);
+    for(const [m,bn,cos] of r.csvBuilds)if(keep.has(m))m.build=buildFromCsv(m.char,bn,cos);
+  }
   if(r.builds){
     for(const s of r.builds.spCustom||[])if(s&&/^x-/.test(s.id)&&s.name&&!spById(s.id))S.spCustom=[...S.spCustom,{id:s.id,name:String(s.name).slice(0,60)}];
     for(const b of (r.builds.builds||[]).map(cleanBuild))if(b&&!buildOf(b.id)){S.builds=[...S.builds,b];nb++}
-    for(const [k,v] of Object.entries(r.builds.cur||{}))if(!S.cur[k]&&buildOf(v))S.cur={...S.cur,[k]:v};
-    saveBuilds();saveState();
+    for(const [k,v] of Object.entries(r.builds.cur||{}))if(!cur[k]&&buildOf(v))cur[k]=v;
   }
-  if(r.ms.length){S.matches=[...S.matches,...r.ms];if(applyBuilds({builds:S.builds,spCustom:S.spCustom}))saveBuilds();saveMatches()}
-  if(np){S.portraits={...S.portraits,...r.portraits};savePortraits()}
+  const fixed=r.ms.length&&applyBuilds({builds:S.builds,spCustom:S.spCustom},r.ms);
+  const builds={builds:S.builds,spCustom:S.spCustom};
+  Object.assign(S,before);
+  // Save each file once, matches last. A retry can then add the missing data
+  // without mistaking unsaved matches for duplicates.
+  button.disabled=true;
+  try{
+    if(r.added.length||r.builds){
+      const custom=[...S.custom,...r.added];
+      await API.save('state',{...stBody(),custom,cur});
+      S.custom=custom;S.cur=cur;
+    }
+    if(r.csvBuilds?.length||r.builds||fixed){
+      await API.save('builds',builds);
+      Object.assign(S,builds);
+    }
+    if(np){
+      const portraits={...S.portraits,...r.portraits};
+      await API.save('portraits',portraits);
+      S.portraits=portraits;
+    }
+    if(r.ms.length)await saveHistory(ms=>[...ms,...r.ms]);
+  }catch(e){render();return saveErr(e)}
+  finally{button.disabled=false}
   render();
   const bits=[`Added ${r.ms.length} ${r.ms.length===1?'match':'matches'}`];if(nb)bits.push(`${nb} ${nb===1?'build':'builds'}`);if(np)bits.push(`${np} ${np===1?'portrait':'portraits'}`);if(r.added.length)bits.push(`${r.added.length} added ${r.added.length===1?'character':'characters'}`);
   toast(bits.join(', ')+(r.skipped?`. Skipped ${r.skipped} already here.`:'.'));

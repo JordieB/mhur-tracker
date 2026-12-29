@@ -5,15 +5,17 @@ const {runInNewContext}=require('node:vm');
 
 const source=readFileSync(require.resolve('../app/app.js'),'utf8');
 const match={id:'before',char:'deku',mode:'Ranked',win:true,at:1000};
+const backup={app:'mhur-tracker',matches:[{...match,id:'new',at:200000}],state:{custom:[{id:'c-1',name:'Extra'}]},
+  portraits:{deku:'data:image/png;base64,AAAA'},builds:{builds:[{char:'deku',sp:[]}]}};
 const noop=()=>{};
 
 // Run the renderer and its normal load path without Electron, timers or live services.
-async function tracker(disk={matches:[match]}){
+async function tracker(disk={matches:[match]},input={name:'backup.json',text:JSON.stringify(backup)}){
   const status={classList:{toggle:noop},append(button){this.retry=button}};
   const elements={'#saveStatus':status},messages=[];
   const element=id=>elements[id]??={hidden:true,addEventListener:noop};
   const api={
-    shots:{onState:noop,onNew:noop},
+    shots:{onState:noop,onNew:noop},openFile:async()=>input,
     load:async()=>structuredClone(disk),
     save:async(key,value)=>{
       const copy=structuredClone(value);
@@ -31,7 +33,7 @@ async function tracker(disk={matches:[match]}){
     HTMLElement:class{},customElements:{define:noop},
     document:{createElement:()=>({}),querySelector:element,getElementById:element,addEventListener:noop}
   });
-  return {api,disk,status,messages,state:window.S,clear:window.clearAll};
+  return {api,disk,status,messages,state:window.S,clear:window.clearAll,importFile:element('#impBtn').onclick};
 }
 
 function failed(messages){
@@ -39,6 +41,43 @@ function failed(messages){
   assert.doesNotMatch(messages.map(m=>m.text).join(' '),/Added|already here|cleared|are back/);
   messages.pop();
 }
+
+for(const key of ['matches','state','builds','portraits']){
+  test('backup import can retry a failed '+key+' save',async()=>{
+    const app=await tracker();
+    app.api.fail=key;await app.importFile();
+    failed(app.messages);
+    assert.equal(app.state.matches.length,1);
+    assert.deepEqual(app.disk.matches,[match]);
+    app.api.fail=null;await app.importFile();
+    assert.match(app.messages.pop().text,/Added 1 match/);
+    const {state}=await tracker(app.disk);
+    assert.deepEqual(Array.from(state.matches,m=>m.id),['before','new']);
+    assert.equal(state.custom[0].name,'Extra');
+    assert.equal(state.builds[0].id,'deku|none');
+    assert.deepEqual({...state.portraits},backup.portraits);
+    await app.importFile();
+    assert.match(app.messages.pop().text,/already here/);
+  });
+}
+
+test('CSV import waits for the build save and can retry it',async()=>{
+  const app=await tracker(undefined,{name:'history.csv',text:'character,champion,build,costume\ndeku,no,Extra,Blue'});
+  let release;
+  const save=app.api.save,promise=new Promise(resolve=>release=resolve);
+  app.api.fail='builds';
+  app.api.save=async(k,v)=>{if(k==='builds')await promise;return save(k,v)};
+  const importing=app.importFile();
+  await new Promise(setImmediate);
+  assert.equal(app.messages.length,0);
+  release();
+  await importing;
+  failed(app.messages);
+  app.api.fail=null;await app.importFile();
+  const {state}=await tracker(app.disk);
+  assert.equal(state.matches[1].build,'deku|x-extra');
+  assert.equal(state.builds[0].costume,'Blue');
+});
 
 test('clear preserves history and allows retry after a save error',async()=>{
   const app=await tracker();
