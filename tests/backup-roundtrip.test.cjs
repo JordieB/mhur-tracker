@@ -191,3 +191,68 @@ test('empty observation arrays can preserve independently observed death/revive 
   m.performance={char:m.char,minutes:[],changes:[],initial:[],deaths:1,revives:0};
   assert.deepEqual(importOne(m).performance,m.performance);
 });
+
+test('unexpected performance keys and invalid optional scalar metadata are not copied',()=>{
+  const m=makeMatch(createContext().h);
+  const expected=without(m.performance,'deaths','revives','lastAssists');
+  m.performance={...m.performance,deaths:41,revives:42,lastAssists:999,
+    unknownField:{not:'part of the telemetry schema'}};
+  const r=importOne(m);
+  assert.deepEqual(r.performance,expected);
+  assert.equal(r.koAssists,2);
+  assert.equal(r.dmg,m.dmg);
+});
+test('invalid revives do not discard a valid observed death count or timeline',()=>{
+  const m=makeMatch(createContext().h);
+  const expected=without(m.performance,'revives');
+  m.performance.revives=2;
+  assert.deepEqual(importOne(m).performance,expected);
+});
+test('unrecognized match fields and unusable timeline data are ignored',()=>{
+  const m=makeMatch(createContext().h);
+  for(const performance of [null,[],42,'bad',{}]){
+    assert.deepEqual(importOne({...m,performance,extra:true}),without(m,'performance'));
+  }
+});
+test('invalid timeline data is dropped without changing the rest of the match',()=>{
+  const m=makeMatch(createContext().h);
+  const corruptions=[
+    ['wrong character',p=>p.char='other-character'],
+    ['missing required minutes',p=>delete p.minutes],
+    ['non-array changes',p=>p.changes={}],
+    ['oversized minutes',p=>p.minutes=Array.from({length:62},(_,i)=>[i,0,0,0])],
+    ['wrong minute row width',p=>p.minutes[0]=[0,0,0]],
+    ['negative minute',p=>p.minutes[0][0]=-1],
+    ['out-of-range minute',p=>p.minutes.at(-1)[0]=61],
+    ['duplicate minute',p=>p.minutes[1][0]=0],
+    ['minute all unknown',p=>p.minutes[0]=[0,null,null,null]],
+    ['damage exceeds match total',p=>p.minutes.at(-1)[1]=1451],
+    ['assist exceeds match total',p=>p.minutes.at(-1)[3]=3],
+    ['numeric string',p=>p.minutes[1][1]='200'],
+    ['decreasing cumulative minute count',p=>p.minutes.at(-1)[1]=200],
+    ['oversized changes',p=>p.changes=Array.from({length:601},(_,i)=>[i+1,0,i+1])],
+    ['negative timestamp',p=>p.changes[0][0]=-1],
+    ['unsafe timestamp',p=>p.changes.at(-1)[0]=Number.MAX_SAFE_INTEGER+1],
+    ['nonfinite timestamp',p=>p.changes.at(-1)[0]=Infinity],
+    ['fractional timestamp',p=>p.changes[0][0]=51.5],
+    ['malformed tuple',p=>p.changes[0]=[51,0,200,0]],
+    ['invalid counter index',p=>p.changes[0][1]=3],
+    ['above match damage',p=>p.changes[0][2]=1451],
+    ['decreasing change',p=>p.changes[2][2]=100],
+    ['repeated counter value',p=>p.changes[2][2]=200],
+    ['change equal to initial count',p=>p.changes[0][2]=0],
+    ['time out of order',p=>p.changes[1][0]=49],
+    ['non-array initial',p=>p.initial='bad'],
+    ['missing initial value',p=>p.initial[0]=[0,0]],
+    ['duplicate initial counter',p=>p.initial[1]=[0,0,0]],
+    ['initial time after change',p=>p.initial[0][0]=52],
+    ['initial counter value above change',p=>p.initial[0][2]=500],
+    ['oversized initial',p=>p.initial.push([0,2,0])]
+  ];
+  for(const [name,corrupt] of corruptions){
+    const bad=clone(m);
+    corrupt(bad.performance);
+    const row=importOne(bad);
+    assert.deepEqual(row,without(m,'performance'),name);
+  }
+});
