@@ -138,3 +138,35 @@ test('CSV uses the same tuning IDs and two-slot limit as imported builds',async(
   await dest.load({name:'builds.csv',text});
   assert.deepEqual(Array.from(dest.S.matches,m=>m.build),['deku|x-boost+x-power','deku|x-power','deku|x-boost+x-speed']);
 });
+
+for(const assists of [[2],[1,2]]){
+  test('restored CSV matches the original backup for '+assists.length+(assists.length===1?' row':' rows'),async()=>{
+    const source=tracker(assists.map((koAssists,i)=>({...first,id:'m'+i,koAssists,build:null})));
+    const a=tracker(),b=tracker();
+    await a.load(await source.send('#csvBtn'));
+    await b.load(await a.send('#bakBtn'));
+    await b.load(await source.send('#bakBtn'));
+    assert.deepEqual(b.writes,[assists.length]);
+  });
+}
+
+test('a restored backup still matches CSV history with known assists',async()=>{
+  const source=tracker([{...first,koAssists:2}]),a=tracker(),b=tracker();
+  await a.load(await source.send('#bakBtn'));
+  await b.load(await source.send('#csvBtn'));
+  await b.load(await a.send('#bakBtn'));
+  await b.load(await a.send('#csvBtn'));
+  assert.deepEqual(b.writes,[1]);
+});
+
+test('CSV history reserves exact assist counts before matching missing ones',async()=>{
+  const source=tracker([{...first,koAssists:2}]),dest=tracker();
+  await dest.load(await source.send('#csvBtn'));
+  const unknown={...first,id:'m0'},two={...first,id:'m2',koAssists:2},three={...first,id:'m3',koAssists:3};
+  const added=rows=>Array.from(dest.importBackup(backup(rows)).ms,m=>m.id);
+  assert.deepEqual(added([unknown,two,three]),['m0','m3']);
+  assert.deepEqual(added([three]),['m3']);
+  delete dest.S.matches[0].koAssists;
+  assert.deepEqual(added([two,unknown,three]),['m2','m3']);
+  assert.deepEqual(added([two,three]),['m3']);
+});
