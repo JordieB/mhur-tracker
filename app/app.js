@@ -2014,14 +2014,22 @@ async function clearAll(){
   toast('Match data cleared.',{label:'Undo',fn:()=>restoreAll(snap)});
 }
 async function restoreAll(snap){
-  // Keep restored matches available for backup even if saving fails and the toast expires.
-  if(snap){
-    const ids=new Set(S.matches.map(m=>m.id));
-    S.matches=[...snap.matches.filter(m=>!ids.has(m.id)),...S.matches];
-    render();
-  }
-  try{await API.save('matches',S.matches)}
-  catch(e){return toast("Matches aren't saved yet: "+(e?.message||'unknown error'),{label:'Retry',fn:()=>restoreAll()})}
+  if(clearing)return;clearing=true;
+  try{
+    await saveHistory(ms=>{
+      const ids=new Set(ms.map(m=>m.id));
+      return [...snap.matches.filter(m=>!ids.has(m.id)),...ms];
+    });
+  }catch(e){
+    // Keep Undo available after the error toast expires.
+    setStatus('Undo failed. ',true);
+    const retry=document.createElement('button');
+    retry.type='button';retry.className='link';retry.textContent='Retry Undo';
+    retry.onclick=()=>restoreAll(snap);
+    $('#saveStatus').append(retry);
+    return saveErr(e);
+  }finally{clearing=false}
+  setStatus('Saved on this PC');render();
   toast('Your matches are back.');
 }
 
