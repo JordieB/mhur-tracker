@@ -2062,7 +2062,10 @@ function importCsv(text){
   const h=rows[0].map(x=>x.trim().toLowerCase()),col=k=>h.indexOf(k);
   if(col('character')<0||col('champion')<0)throw new Error("That CSV wasn't made by the tracker (it needs character and champion columns).");
   const added=[],ms=[],builds=[];let skipped=0,i=0;
-  const key=(m,b,assists)=>matchKey(m,stamp(m.at),col('build')<0?null:b.toLowerCase().split(/\s*\+\s*/).sort(),col('ko_assists')<0?null:assists);
+  const key=(m,b,assists)=>{
+    const build=col('build')<0||!b?null:bKey(m.char,[...new Set(csvSpecials(b).map(csvSpecialId))]);
+    return matchKey(m,stamp(m.at),build,col('ko_assists')<0?null:assists);
+  };
   // Older matches and restored backups can lack assists. Reserve exact matches first.
   const seen=new Set(),unknown=new Map(),pending=[];
   const useUnknown=k=>{const n=unknown.get(k);if(n)unknown.set(k,n-1);return n};
@@ -2092,10 +2095,14 @@ function importCsv(text){
   return {ms,added,portraits:{},skipped,csvBuilds:builds};
 }
 // A build written in a CSV ("Bunny Hop + Hyper Regeneration"): its specials by name.
+const csvSpecials=text=>/^no special tunings$/i.test(text)?[]:text.split(/\s*\+\s*/).filter(Boolean).slice(0,2);
+function csvSpecialId(n){
+  const k=n.toLowerCase(),s=[...SPX,...S.spCustom].find(x=>x.name.toLowerCase()===k);
+  return s?s.id:'x-'+slug(n);
+}
 function buildFromCsv(char,text,costume){
-  const sp=/^no special tunings$/i.test(text)?[]:text.split(/\s*\+\s*/).filter(Boolean).slice(0,2).map(n=>{
-    const k=n.toLowerCase(),s=[...SPX,...S.spCustom].find(x=>x.name.toLowerCase()===k);if(s)return s.id;
-    const id='x-'+slug(n);if(!spById(id))S.spCustom=[...S.spCustom,{id,name:n.slice(0,60)}];return id});
+  const sp=csvSpecials(text).map(n=>{
+    const id=csvSpecialId(n);if(!spById(id))S.spCustom=[...S.spCustom,{id,name:n.slice(0,60)}];return id});
   const id=ensureBuild(char,sp,'hand'),b=buildOf(id);
   if(costume&&!b.costume)b.costume=costume.slice(0,80);
   return id;

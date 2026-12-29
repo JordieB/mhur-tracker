@@ -119,3 +119,22 @@ test('the same CSV after a backup round trip is still a duplicate',async()=>{
   await b.load(csv);
   assert.deepEqual(b.writes,[1]);
 });
+
+test('reimporting a CSV with Power+ and Boost keeps one match',async()=>{
+  const build='deku|x-boost+x-power',source=tracker([{...first,build}]),dest=tracker();
+  source.S.spCustom=[{id:'x-power',name:'Power+'},{id:'x-boost',name:'Boost'}];
+  source.S.builds=[{id:build,char:'deku',sp:['x-power','x-boost']}];
+  const csv=await source.send('#csvBtn');
+  await dest.load(csv);
+  await dest.load(csv);
+  assert.deepEqual(dest.writes,[1]);
+  assert.equal(dest.S.matches[0].build,build);
+});
+
+test('CSV uses the same tuning IDs and two-slot limit as imported builds',async()=>{
+  const dest=tracker(),[header,row]=tracker([first]).csvText().split('\r\n');
+  const labels=['Power + Boost','boost + POWER!','Power + Boost + Speed','Power + Power','Power','Boost + Speed'];
+  const text=[header,...labels.map(b=>row.replace('no,,,','no,'+b+',,'))].join('\r\n');
+  await dest.load({name:'builds.csv',text});
+  assert.deepEqual(Array.from(dest.S.matches,m=>m.build),['deku|x-boost+x-power','deku|x-power','deku|x-boost+x-speed']);
+});
