@@ -54,3 +54,68 @@ test('CSV distinguishes same-second stats and skips identical rows',()=>{
   assert.equal(r.skipped,1);
   assert.equal(tracker(r.ms).importCsv(csv).ms.length,0);
 });
+
+test('older backups normalize place and Normal, even without IDs',()=>{
+  const old={...first,id:undefined,mode:'Normal',win:undefined,place:2};
+  const file=backup([old,old,{...old,at:second.at},null]),r=tracker().importBackup(file);
+  assert.equal(r.ms.length,2);
+  assert.equal(r.ms[0].mode,'Unranked');
+  assert.equal(r.ms[0].win,false);
+  assert.equal(tracker(r.ms).importBackup(file).skipped,3);
+});
+
+test('different builds distinguish CSV rows and repeat imports keep their tags',async()=>{
+  const app=tracker(),csv=tracker([first]).csvText();
+  const tagged=csv.split('\r\n')[1].replace('no,,,','no,No special tunings,,');
+  const file={name:'matches.csv',text:csv+'\r\n'+tagged};
+  await app.load(file);
+  await app.load(file);
+  assert.deepEqual(app.writes,[2]);
+  assert.equal(app.S.matches[1].build,'deku|none');
+});
+
+test('legacy CSV skips repeated rows and matches history at whole-second precision',()=>{
+  const app=tracker([{...first,koAssists:1,build:'deku|none'}]);
+  app.S.builds=[{id:'deku|none',char:'deku',sp:[]}];
+  const old=app.csvText().split('\r\n').map(row=>row.split(',').slice(0,11).join(','));
+  const csv=[...old,old[1]].join('\r\n');
+  assert.equal(tracker().importCsv(csv).skipped,1);
+  assert.equal(app.importCsv(csv).skipped,2);
+});
+
+test('a backup missing assists still matches its CSV export',async()=>{
+  const source=tracker([{...first,koAssists:2}]),dest=tracker();
+  await dest.load(await source.send('#bakBtn'));
+  await dest.load(await source.send('#csvBtn'));
+  assert.deepEqual(dest.writes,[1]);
+});
+
+test('an unknown assist count can only stand in for one CSV row',async()=>{
+  for(const order of [[1,2],[2,null],[null,2]]){
+    const source=tracker(order.map(koAssists=>({...first,koAssists}))),dest=tracker([first]);
+    const csv=await source.send('#csvBtn');
+    await dest.load(csv);
+    await dest.load(csv);
+    assert.deepEqual(dest.writes,[2]);
+  }
+});
+
+test('a backup of a CSV import skips the same CSV but preserves distinct IDs in the backup',async()=>{
+  const source=tracker([first]),a=tracker(),b=tracker(),csv=await source.send('#csvBtn');
+  await a.load(csv);
+  await b.load(csv);
+  await b.load(await a.send('#bakBtn'));
+  assert.deepEqual(b.writes,[1]);
+  const original=b.S.matches[0];
+  const r=b.importBackup(backup([first,original,{...first,id:'m3'}]));
+  assert.deepEqual(Array.from(r.ms,m=>m.id),['m1','m3']);
+});
+
+test('the same CSV after a backup round trip is still a duplicate',async()=>{
+  const csv=await tracker([{...first,koAssists:2}]).send('#csvBtn');
+  const a=tracker(),b=tracker();
+  await a.load(csv);
+  await b.load(await a.send('#bakBtn'));
+  await b.load(csv);
+  assert.deepEqual(b.writes,[1]);
+});
