@@ -850,7 +850,10 @@ function ensureBuild(char,sp,src,persist=true){
   const id=bKey(char,[...new Set(sp)].slice(0,2));
   let b=buildOf(id);
   if(!b){b=cleanBuild({char,sp,src});S.builds=[...S.builds,b];if(persist)saveBuilds()}
-  else if(b.hide&&src==='auto'){b.hide=false;if(persist)saveBuilds()}   // seen equipped again: show it again
+  else if(b.hide&&src==='auto'){   // seen equipped again: show it again
+    b.hide=false;S.builds=[...S.builds];
+    if(persist)saveBuilds();
+  }
   return b.id;
 }
 function setCur(char,id){

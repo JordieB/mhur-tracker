@@ -153,3 +153,14 @@ for(const key of ['state','builds','portraits']){
     }
   });
 }
+
+test('import keeps a hidden build that was equipped again during the save',async()=>{
+  const app=await tracker({matches:[match],builds:{builds:[{char:'other',sp:[],hide:true}]}});
+  const release=hold(app.api,'builds'),importing=app.importFile();
+  await new Promise(setImmediate);
+  app.ensureBuild('other',[],'auto');
+  await release();await importing;
+  for(const state of [app.state,(await tracker(app.disk)).state]){
+    assert.deepEqual(Array.from(state.builds,b=>[b.char,b.hide]).sort(),[['deku',false],['other',false]]);
+  }
+});
