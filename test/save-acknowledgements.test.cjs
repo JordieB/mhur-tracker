@@ -25,15 +25,16 @@ async function tracker(disk={matches:[match]},input={name:'backup.json',text:JSO
   };
   const window={mhur:api,addEventListener:noop,notify:(text,action)=>messages.push({text,action})};
   await runInNewContext(source.replace(/^boot\(\);/m,`
-    render=close=route=updateDrop=renderAuto=labInit=detStart=()=>{};
+    render=renderPicker=close=route=updateDrop=renderAuto=labInit=detStart=()=>{};
     toast=window.notify;
-    Object.assign(window,{S,clearAll});
+    Object.assign(window,{S,clearAll,ensureBuild,savePortrait});
     boot();`),{
     window,location:{},MutationObserver:class{observe(){}},setInterval:noop,
     HTMLElement:class{},customElements:{define:noop},
     document:{createElement:()=>({}),querySelector:element,getElementById:element,addEventListener:noop}
   });
-  return {api,disk,status,messages,state:window.S,clear:window.clearAll,importFile:element('#impBtn').onclick};
+  return {element,ensureBuild:window.ensureBuild,savePortrait:window.savePortrait,
+    api,disk,status,messages,state:window.S,clear:window.clearAll,importFile:element('#impBtn').onclick};
 }
 
 function failed(messages){
@@ -131,5 +132,24 @@ test('an import started during Undo skips the match being restored',async()=>{
   await Promise.all([undo,importing]);
   assert.equal(app.state.matches.length,1);
   assert.equal((await tracker(app.disk)).state.matches.length,1);
-  assert.match(app.messages.at(-1).text,/already here/);
+  assert.ok(app.messages.some(m=>/already here/.test(m.text)));
 });
+
+for(const key of ['state','builds','portraits']){
+  test('import preserves a concurrent '+key+' edit',async()=>{
+    const app=await tracker(),$=app.element;
+    const release=hold(app.api,key),importing=app.importFile();
+    await new Promise(setImmediate);
+    if(key==='state'){
+      $('#cName').value='Manual';$('#cAlt').value='';$('#cRole').value='A';
+      $('#cAdd').onclick();
+    }else if(key==='builds')app.ensureBuild('other',[],'auto');
+    else app.savePortrait('other',backup.portraits.deku,true);
+    await release();await importing;
+    for(const state of [app.state,(await tracker(app.disk)).state]){
+      if(key==='state')assert.deepEqual(Array.from(state.custom,c=>c.name).sort(),['Extra','Manual']);
+      if(key==='builds')assert.deepEqual(Array.from(state.builds,b=>b.char).sort(),['deku','other']);
+      if(key==='portraits')assert.deepEqual(Object.keys(state.portraits).sort(),['deku','other']);
+    }
+  });
+}

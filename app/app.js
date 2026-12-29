@@ -2118,17 +2118,20 @@ function importBackup(o){
   const builds=o.builds&&typeof o.builds==='object'?{builds:Array.isArray(o.builds.builds)?o.builds.builds:[],spCustom:Array.isArray(o.builds.spCustom)?o.builds.spCustom:[],cur:o.state?.cur&&typeof o.state.cur==='object'?o.state.cur:{}}:null;
   return {ms,added,portraits,skipped,builds};
 }
-$('#impBtn').onclick=async()=>{
-  let f;try{f=await API.openFile({filters:[{name:'Tracker backup or CSV',extensions:['json','csv']}]})}catch(e){return toast("Couldn't open that file.")}
-  if(!f)return;
-  let r;
-  try{r=/\.json$/i.test(f.name)?importBackup(JSON.parse(f.text)):importCsv(f.text)}
-  catch(e){return toast(e instanceof SyntaxError?"That file isn't a tracker backup.":e.message)}
-  const np=Object.keys(r.portraits).length;
-  if(!r.ms.length&&!np&&!r.added.length&&!(r.builds?.builds||[]).some(b=>b&&!buildOf(cleanBuild(b)?.id)))return toast(r.skipped?`Nothing new: all ${r.skipped} matches are already here.`:'Nothing to add from that file.');
-  const button=$('#impBtn');if(button.disabled)return;
-  const history=S.matches;
-  const before={builds:S.builds,spCustom:S.spCustom},cur={...S.cur};
+// Rebuild from the latest data if another edit queued a write to the same file.
+async function saveImportPart(key,prepare){
+  let before,next,fields;
+  do{
+    before={...S};next=prepare();
+    if(!next)return;
+    const body=key==='state'?{...stBody(),...next}:key==='portraits'?next.portraits:next;
+    fields=Object.keys(key==='state'?body:next);
+    await API.save(key,body);
+  }while(fields.some(k=>S[k]!==before[k]));
+  Object.assign(S,next);
+}
+function prepareImportBuilds(r){
+  const before={builds:S.builds,spCustom:S.spCustom};
   // Builds: tags from a CSV's build column, or the builds a backup file carries.
   let nb=0;
   if(r.csvBuilds?.length){
@@ -2139,29 +2142,41 @@ $('#impBtn').onclick=async()=>{
   if(r.builds){
     for(const s of r.builds.spCustom||[])if(s&&/^x-/.test(s.id)&&s.name&&!spById(s.id))S.spCustom=[...S.spCustom,{id:s.id,name:String(s.name).slice(0,60)}];
     for(const b of (r.builds.builds||[]).map(cleanBuild))if(b&&!buildOf(b.id)){S.builds=[...S.builds,b];nb++}
-    for(const [k,v] of Object.entries(r.builds.cur||{}))if(!cur[k]&&buildOf(v))cur[k]=v;
   }
   const fixed=r.ms.length&&applyBuilds({builds:S.builds,spCustom:S.spCustom},r.ms);
   const builds={builds:S.builds,spCustom:S.spCustom};
   Object.assign(S,before);
-  // Save each file once, matches last. A retry can then add the missing data
-  // without mistaking unsaved matches for duplicates.
+  return {nb,builds:r.csvBuilds?.length||r.builds||fixed?builds:null};
+}
+$('#impBtn').onclick=async()=>{
+  let f;try{f=await API.openFile({filters:[{name:'Tracker backup or CSV',extensions:['json','csv']}]})}catch(e){return toast("Couldn't open that file.")}
+  if(!f)return;
+  let r;
+  try{r=/\.json$/i.test(f.name)?importBackup(JSON.parse(f.text)):importCsv(f.text)}
+  catch(e){return toast(e instanceof SyntaxError?"That file isn't a tracker backup.":e.message)}
+  let np=Object.keys(r.portraits).length;
+  if(!r.ms.length&&!np&&!r.added.length&&!(r.builds?.builds||[]).some(b=>b&&!buildOf(cleanBuild(b)?.id)))return toast(r.skipped?`Nothing new: all ${r.skipped} matches are already here.`:'Nothing to add from that file.');
+  const button=$('#impBtn');if(button.disabled)return;
+  const history=S.matches,images=S.portraits;
+  let nb=0;
+  // Save matches last so a retry won't mistake unsaved matches for duplicates.
   button.disabled=true;
   try{
-    if(r.added.length||r.builds){
-      const custom=[...S.custom,...r.added];
-      await API.save('state',{...stBody(),custom,cur});
-      S.custom=custom;S.cur=cur;
-    }
-    if(r.csvBuilds?.length||r.builds||fixed){
-      await API.save('builds',builds);
-      Object.assign(S,builds);
-    }
-    if(np){
-      const portraits={...S.portraits,...r.portraits};
-      await API.save('portraits',portraits);
-      S.portraits=portraits;
-    }
+    if(r.added.length||r.builds)await saveImportPart('state',()=>{
+      const cur={...S.cur},ids=new Set(r.builds?.builds.map(b=>cleanBuild(b)?.id));
+      for(const [k,v] of Object.entries(r.builds?.cur||{}))if(!cur[k]&&(buildOf(v)||ids.has(v)))cur[k]=v;
+      return {custom:[...S.custom,...r.added],cur};
+    });
+    await saveImportPart('builds',()=>{
+      const plan=prepareImportBuilds(r);
+      nb=plan.nb;
+      return plan.builds;
+    });
+    if(np)await saveImportPart('portraits',()=>{
+      const portraits={...S.portraits};np=0;
+      for(const [k,v] of Object.entries(r.portraits))if(portraits[k]===images[k]){portraits[k]=v;np++}
+      return {portraits};
+    });
     if(r.ms.length){
       const pending=r.ms;
       await saveHistory(ms=>{
