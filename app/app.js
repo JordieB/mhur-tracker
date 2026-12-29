@@ -1990,20 +1990,38 @@ $('#clearBtn').onclick=()=>{
   $('#clearList').innerHTML=li.map(t=>`<li>${esc(t)}</li>`).join('');
   open('clearOv');
 };
+// Publish a history change only once it's saved. If a match was logged while
+// the write was in flight, include it in the file as well as on screen.
+async function saveHistory(change){
+  let before,next;
+  do{
+    before=S.matches;next=change(before);
+    await API.save('matches',next);
+  }while(S.matches!==before);
+  S.matches=next;
+}
 let clearing=false;
 async function clearAll(){
   if(clearing)return;clearing=true;close('clearOv');
   const snap={matches:S.matches.map(m=>({...m}))};
-  S.matches=[];ui.sel=null;
+  const ids=new Set(snap.matches.map(m=>m.id));
+  try{await saveHistory(ms=>ms.filter(m=>!ids.has(m.id)))}
+  catch(e){return saveErr(e)}
+  finally{clearing=false}
+  ui.sel=null;
   if(!$('#logOv').hidden)close('logOv');
   location.hash='tracker';render();
-  await Promise.all([saveMatches(),saveState()]);
-  clearing=false;
   toast('Match data cleared.',{label:'Undo',fn:()=>restoreAll(snap)});
 }
 async function restoreAll(snap){
-  S.matches=snap.matches;render();
-  await Promise.all([saveMatches(),saveState()]);
+  // Keep restored matches available for backup even if saving fails and the toast expires.
+  if(snap){
+    const ids=new Set(S.matches.map(m=>m.id));
+    S.matches=[...snap.matches.filter(m=>!ids.has(m.id)),...S.matches];
+    render();
+  }
+  try{await API.save('matches',S.matches)}
+  catch(e){return toast("Matches aren't saved yet: "+(e?.message||'unknown error'),{label:'Retry',fn:()=>restoreAll()})}
   toast('Your matches are back.');
 }
 
