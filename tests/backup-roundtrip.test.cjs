@@ -95,3 +95,99 @@ test('backup round trip preserves KO assists without a timeline', async () => {
   const restored=clone(h.importBackup(backup));
   assert.equal(restored.ms[0].koAssists,2);
 });
+
+test('a timeline match without a final result keeps its flags and build',async()=>{
+  const {h,exportBackup}=createContext();
+  const m=makeMatch(h);
+  Object.assign(m,{win:false,noResult:true,timeline:true,build:m.char+'|none',rec:null,est:true});
+  h.S.matches=[m];
+  const restored=clone(createContext().h.importBackup(await exportBackup()));
+  assert.deepEqual(restored.ms,[m]);
+});
+test('older backup without timeline or assists remains importable', async () => {
+  const {backup,match}=await makeBackup();
+  const old=clone(match);
+  delete old.performance; delete old.koAssists; delete old.win; old.place=1;
+  const {h}=createContext();
+  const r=clone(h.importBackup({...backup,matches:[old]}));
+  assert.equal(r.ms.length,1);
+  assert.equal(r.ms[0].win,true);
+  assert.equal(r.ms[0].dmg,1450);
+  assert.equal(Object.hasOwn(r.ms[0],'performance'),false);
+  assert.equal(Object.hasOwn(r.ms[0],'koAssists'),false);
+});
+test('an existing match with the same ID is skipped even if its timestamp differs',async()=>{
+  const {backup,match}=await makeBackup();
+  const {h}=createContext();
+  for(const at of [match.at,match.at+120000]){
+    h.S.matches=[{...match,at}];
+    const r=h.importBackup(backup);
+    assert.equal(r.ms.length,0);
+    assert.equal(r.skipped,1);
+  }
+});
+test('a repeated record in the same backup is skipped', async () => {
+  const {backup,match}=await makeBackup();
+  const {h}=createContext();
+  const r=clone(h.importBackup({...backup,matches:[match,clone(match)]}));
+  assert.equal(r.ms.length,1);
+  assert.equal(r.skipped,1);
+});
+
+function importOne(match) {
+  const {h}=createContext();
+  const r=clone(h.importBackup({app:'mhur-tracker',v:1,matches:[match]}));
+  assert.equal(r.ms.length,1);
+  assert.equal(r.skipped,0);
+  return r.ms[0];
+}
+function without(obj,...keys) {
+  const copy=clone(obj);
+  for(const k of keys)delete copy[k];
+  return copy;
+}
+test('known zero KO assists and zero observations are not missing',()=>{
+  const m=makeMatch(createContext().h);
+  m.koAssists=0;
+  m.performance={
+    char:m.char,minutes:[[0,null,0,0]],changes:[],
+    initial:[[0,1,0],[0,2,0]],deaths:0,revives:0,lastAssists:0
+  };
+  const r=importOne(m);
+  assert.equal(r.koAssists,0);
+  assert.deepEqual(r.performance,m.performance);
+});
+test('missing or unknown KO assists are never fabricated from the last HUD reading',()=>{
+  const m=makeMatch(createContext().h);
+  delete m.koAssists;
+  for(const value of [undefined,null]){
+    const row=clone(m);
+    if(value!==undefined)row.koAssists=value;
+    const r=importOne(row);
+    assert.equal(Object.hasOwn(r,'koAssists'),false);
+    assert.deepEqual(r.performance,m.performance);
+    assert.equal(r.performance.lastAssists,2);
+  }
+});
+test('invalid KO assists are ignored, valid performance stays intact',()=>{
+  const m=makeMatch(createContext().h);
+  for(const value of [-1,100,1.25,'2',true,{},[]]){
+    const r=importOne({...m,koAssists:value});
+    assert.equal(Object.hasOwn(r,'koAssists'),false);
+    assert.deepEqual(r.performance,m.performance);
+    assert.equal(r.dmg,m.dmg);
+  }
+});
+test('legacy optional telemetry fields can be missing',()=>{
+  const m=makeMatch(createContext().h);
+  m.performance=without(m.performance,'initial','deaths','revives','lastAssists');
+  delete m.koAssists;
+  const r=importOne(m);
+  assert.deepEqual(r.performance,m.performance);
+  assert.equal(Object.hasOwn(r,'koAssists'),false);
+});
+test('empty observation arrays can preserve independently observed death/revive counts',()=>{
+  const m=makeMatch(createContext().h);
+  m.performance={char:m.char,minutes:[],changes:[],initial:[],deaths:1,revives:0};
+  assert.deepEqual(importOne(m).performance,m.performance);
+});
