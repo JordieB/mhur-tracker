@@ -2055,21 +2055,38 @@ function charFor(name,alt,roleName,added){
   c={id:'c-'+Date.now().toString(36)+added.length,name:name.trim().slice(0,60),alt:(alt||'').trim().slice(0,60),role,side:'',soon:'',custom:true};
   added.push(c);return c.id;
 }
-const dupe=(m,list)=>list.some(x=>x.id===m.id||(x.char===m.char&&Math.abs((x.at||0)-m.at)<90000&&x.kos===m.kos&&x.dmg===m.dmg&&x.win===m.win));
+// CSV has no match IDs or milliseconds. Compare the fields the file can actually represent.
+const matchKey=(m,at,build,assists)=>JSON.stringify([at,m.char,m.mode,m.noResult?null:m.win,m.kos,m.dmg,m.rec,m.secs,!!m.est,build,assists]);
 function importCsv(text){
   const rows=parseCsv(text.replace(/^﻿/,''));if(rows.length<2)throw new Error('That CSV has no matches in it.');
   const h=rows[0].map(x=>x.trim().toLowerCase()),col=k=>h.indexOf(k);
   if(col('character')<0||col('champion')<0)throw new Error("That CSV wasn't made by the tracker (it needs character and champion columns).");
   const added=[],ms=[],builds=[];let skipped=0,i=0;
+  const key=(m,b,assists)=>matchKey(m,stamp(m.at),col('build')<0?null:b.toLowerCase().split(/\s*\+\s*/).sort(),col('ko_assists')<0?null:assists);
+  // Older matches and restored backups can lack assists. Reserve exact matches first.
+  const seen=new Set(),unknown=new Map(),pending=[];
+  const useUnknown=k=>{const n=unknown.get(k);if(n)unknown.set(k,n-1);return n};
+  for(const m of S.matches){
+    const b=buildOf(m.build),k=key(m,b?bLabel(b):'',m.koAssists);
+    if(m.koAssists==null)unknown.set(k,(unknown.get(k)||0)+1);
+    else seen.add(k);
+  }
   for(const r of rows.slice(1)){
     const g=k=>col(k)>=0?r[col(k)]??'':'';
     if(!g('character').trim()){skipped++;continue}
     const secs=intOrNull(g('seconds'));
-    const m={id:newId()+(i++).toString(36),char:charFor(g('character'),g('battle_style'),g('role'),added),mode:modeName(g('mode')),win:yes(g('champion')),kos:intOrNull(g('kos')),dmg:intOrNull(g('damage')),rec:intOrNull(g('teammates_recovered')),secs:secs||600,est:secs?yes(g('time_estimated')):true,at:whenOf(g('date'))||Date.now(),shots:0};
+    const m={id:'csv-'+newId()+(i++).toString(36),char:charFor(g('character'),g('battle_style'),g('role'),added),mode:modeName(g('mode')),win:yes(g('champion')),kos:intOrNull(g('kos')),dmg:intOrNull(g('damage')),rec:intOrNull(g('teammates_recovered')),secs:secs||600,est:secs?yes(g('time_estimated')):true,at:whenOf(g('date'))||Date.now(),shots:0};
     if(/^n\/?a$/i.test(g('champion').trim()))m.noResult=true;
     if(/^\d{1,2}$/.test(g('ko_assists')))m.koAssists=Number(g('ko_assists'));
-    const bn=g('build').trim();if(bn)builds.push([m,bn,g('costume').trim()]);
-    if(dupe(m,S.matches)||dupe(m,ms)){skipped++;continue}
+    const bn=g('build').trim(),k=key(m,bn,m.koAssists);
+    if(seen.has(k)){skipped++;continue}
+    seen.add(k);
+    if(useUnknown(k)){skipped++;continue}
+    pending.push([m,bn,g('costume').trim()]);
+  }
+  for(const [m,bn,costume] of pending){
+    if(useUnknown(key(m,bn))){skipped++;continue}
+    if(bn)builds.push([m,bn,costume]);
     ms.push(m);
   }
   return {ms,added,portraits:{},skipped,csvBuilds:builds};
@@ -2087,7 +2104,18 @@ function importBackup(o){
   if(!o||o.app!=='mhur-tracker'||!Array.isArray(o.matches))throw new Error("That file isn't a tracker backup.");
   const added=(o.state?.custom||[]).filter(c=>c&&c.id&&c.name&&!byId(c.id)).map(c=>({id:String(c.id),name:String(c.name).slice(0,60),alt:String(c.alt||'').slice(0,60),role:ROLES[c.role]?c.role:'A',side:'',soon:'',custom:true}));
   const ms=[];let skipped=0;
-  for(const m of o.matches.filter(valid).map(norm)){if(dupe(m,S.matches)||dupe(m,ms)){skipped++;continue}ms.push({id:String(m.id||newId()),char:m.char,mode:modeName(m.mode),win:m.win,kos:intOrNull(m.kos),dmg:intOrNull(m.dmg),rec:intOrNull(m.rec),secs:intOrNull(m.secs)||600,est:!!m.est,at:Number(m.at)||Date.now(),shots:Number(m.shots)||0,...(m.noResult===true?{noResult:true}:{}),...(m.timeline===true?{timeline:true}:{}),build:typeof m.build==='string'&&m.build.startsWith(m.char+'|')?m.build:null})}
+  const rows=o.matches.filter(valid).map(norm),ids=new Set(S.matches.map(m=>String(m.id)));
+  const exact=m=>matchKey(m,m.at,m.build),legacy=new Set(S.matches.map(exact));
+  // A previously imported CSV can stand in for one matching backup row, unless its own ID is in the file.
+  const incoming=new Set(rows.map(m=>String(m.id))),csvKey=m=>matchKey(m,stamp(m.at),m.build,m.koAssists);
+  const csv=new Set(S.matches.filter(m=>String(m.id).startsWith('csv-')&&!incoming.has(m.id)).map(csvKey));
+  for(const m of rows){
+    const row={id:String(m.id||newId()),char:m.char,mode:modeName(m.mode),win:m.win,kos:intOrNull(m.kos),dmg:intOrNull(m.dmg),rec:intOrNull(m.rec),secs:intOrNull(m.secs)||600,est:!!m.est,at:Number(m.at)||Date.now(),shots:Number(m.shots)||0,...(m.noResult===true?{noResult:true}:{}),...(m.timeline===true?{timeline:true}:{}),build:typeof m.build==='string'&&m.build.startsWith(m.char+'|')?m.build:null};
+    if(m.id?ids.has(row.id):legacy.has(exact(row))){skipped++;continue}
+    ids.add(row.id);legacy.add(exact(row));
+    if(csv.delete(csvKey(m))){skipped++;continue}
+    ms.push(row);
+  }
   const portraits={};for(const [k,v] of Object.entries(o.portraits||{}))if(okImg(v)&&!S.portraits[k])portraits[k]=v;
   const builds=o.builds&&typeof o.builds==='object'?{builds:Array.isArray(o.builds.builds)?o.builds.builds:[],spCustom:Array.isArray(o.builds.spCustom)?o.builds.spCustom:[],cur:o.state?.cur&&typeof o.state.cur==='object'?o.state.cur:{}}:null;
   return {ms,added,portraits,skipped,builds};
