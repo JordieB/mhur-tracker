@@ -1993,15 +1993,19 @@ $('#clearBtn').onclick=()=>{
   $('#clearList').innerHTML=li.map(t=>`<li>${esc(t)}</li>`).join('');
   open('clearOv');
 };
-// Publish a history change only once it's saved. If a match was logged while
-// the write was in flight, include it in the file as well as on screen.
-async function saveHistory(change){
-  let before,next;
-  do{
-    before=S.matches;next=change(before);
-    await API.save('matches',next);
-  }while(S.matches!==before);
-  S.matches=next;
+// Queue the change itself, so a pending Undo finishes before an import
+// builds its first snapshot. A later failure must not overwrite that Undo.
+let historyWrite=Promise.resolve();
+function saveHistory(change){
+  historyWrite=historyWrite.catch(()=>{}).then(async()=>{
+    let before,next;
+    do{
+      before=S.matches;next=change(before);
+      await API.save('matches',next);
+    }while(S.matches!==before);   // a match was logged during the write
+    S.matches=next;
+  });
+  return historyWrite;
 }
 let clearing=false;
 async function clearAll(){

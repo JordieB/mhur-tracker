@@ -117,9 +117,9 @@ function hold(api,key){
   api.save=(k,v)=>{
     if(k!==key)return save(k,v);
     const copy=structuredClone(v);
-    return writes=writes.then(()=>save(k,copy));
+    return writes=writes.catch(noop).then(()=>save(k,copy));
   };
-  return ()=>{release();return writes};
+  return ()=>{release();return writes.catch(noop)};   // the caller handles any save error
 }
 
 test('an import started during Undo skips the match being restored',async()=>{
@@ -163,4 +163,29 @@ test('import keeps a hidden build that was equipped again during the save',async
   for(const state of [app.state,(await tracker(app.disk)).state]){
     assert.deepEqual(Array.from(state.builds,b=>[b.char,b.hide]).sort(),[['deku',false],['other',false]]);
   }
+});
+
+test('a failed import cannot overwrite a match being restored by Undo',async()=>{
+  const file={name:'new.json',text:JSON.stringify({app:backup.app,matches:backup.matches})};
+  const app=await tracker(undefined,file);
+  await app.clear();
+  const save=app.api.save;
+  app.api.save=async(k,v)=>{
+    if(k==='matches'&&v.length>1)throw new Error('disk full');
+    return save(k,v);
+  };
+  const release=hold(app.api,'matches');
+  const undo=app.messages.pop().action.fn(),importing=app.importFile();
+  await new Promise(setImmediate);
+  await release();
+  await Promise.all([undo,importing]);
+  assert.ok(app.messages.some(m=>/disk full/.test(m.text)));
+  assert.ok(app.messages.some(m=>/are back/.test(m.text)));
+  assert.doesNotMatch(app.messages.map(m=>m.text).join(' '),/Added/);
+  for(const state of [app.state,(await tracker(app.disk)).state]){
+    assert.deepEqual(Array.from(state.matches,m=>m.id),[match.id]);
+  }
+  app.api.save=save;
+  await app.importFile();
+  assert.deepEqual(app.disk.matches.map(m=>m.id),[match.id,'new']);
 });
