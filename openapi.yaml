@@ -62,6 +62,55 @@ paths:
           description: The desktop client reads PNG bytes.
           content:
             image/png: {}
+  /api/proof/{id}:
+    get:
+      tags: [Community]
+      summary: View the public Battle and Support panels
+      operationId: getProof
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Use recent[].id when proof is 1.
+          schema: { $ref: '#/components/schemas/PublicId' }
+      responses:
+        '200':
+          description: Public result image.
+          content:
+            image/webp: {}
+  /api/reports:
+    post:
+      tags: [Community]
+      summary: Report a public result for review
+      operationId: reportMatch
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Lab'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, reason]
+              properties:
+                id: { $ref: '#/components/schemas/PublicId' }
+                reason: { type: string, description: Choose a value from the statistics reasons list. }
+            example:
+              id: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+              reason: Wrong damage
+      responses:
+        '2XX':
+          description: Report submitted.
+        default:
+          description: The website displays the error message when available.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string }
   /api/device:
     post:
       tags: [Desktop]
@@ -131,6 +180,10 @@ components:
       description: Desktop sharing protocol version.
       schema: { type: string, example: 1.5.2-community.4 }
   schemas:
+    PublicId:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+      description: Server result ID for image paths and reports.
     Catalog:
       type: object
       required: [chars, specials, icons]
