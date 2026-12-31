@@ -161,6 +161,32 @@ paths:
                   account: { type: string, pattern: '^[a-f0-9]{64}$', description: Key used to derive submission IDs. }
         default:
           description: The desktop client stops the connection attempt.
+  /api/v1/matches:
+    parameters:
+      - $ref: '#/components/parameters/Lab'
+      - $ref: '#/components/parameters/Version'
+    delete:
+      tags: [Desktop]
+      summary: Withdraw a previously submitted result
+      operationId: withdrawMatch
+      security: [{ Device: [] }]
+      description: The desktop sends a JSON body on DELETE. Preserve it through proxies and client libraries.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { $ref: '#/components/schemas/SubmissionId' }
+            example:
+              id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+      responses:
+        '2XX':
+          description: The desktop clears the pending withdrawal.
+        default:
+          $ref: '#/components/responses/SyncFailure'
 components:
   securitySchemes:
     Device:
@@ -179,11 +205,20 @@ components:
       required: true
       description: Desktop sharing protocol version.
       schema: { type: string, example: 1.5.2-community.4 }
+  responses:
+    SyncFailure:
+      description: |
+        The desktop treats 409, 410 and 422 as terminal declines. It shows a
+        restriction message for 403 and backs off on that and other failures.
   schemas:
     PublicId:
       type: string
       pattern: '^[0-9a-f]{64}$'
       description: Server result ID for image paths and reports.
+    SubmissionId:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+      description: Lowercase HMAC-SHA256 of the local match ID keyed by the account string. Keep for withdrawal.
     Catalog:
       type: object
       required: [chars, specials, icons]
