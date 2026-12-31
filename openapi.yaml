@@ -370,6 +370,75 @@ components:
               art: { type: string }
               hud: { type: string }
               icon: { type: string }
+    RecentPage:
+      type: object
+      required: [recent]
+      additionalProperties: false
+      properties:
+        recent: { $ref: '#/components/schemas/Results' }
+      example:
+        recent:
+          - id: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+            proof: 1
+            at: 20089
+            character: deku
+            mode: Ranked
+            win: 1
+            kos: 2
+            koAssists: null
+            deaths: 0
+            revives: 0
+            damage: 1800
+            recovery: 120
+            seconds: 360
+            duration: null
+            pair: annihilation+willpower
+            tier: Pro
+            teamSize: null
+            trace: [[0, 0, 0], [30, 0, 180], [50, 1, 1]]
+            lives: null
+            minutesAgo: 15
+    Results:
+      type: array
+      items: { $ref: '#/components/schemas/Result' }
+    Result:
+      type: object
+      description: A published result. Null indicates unavailable data. A measured zero is meaningful.
+      required: [id, proof, at, character, mode, win, kos, koAssists, deaths, revives,
+        damage, recovery, seconds, duration, pair, tier, teamSize, trace, lives, minutesAgo]
+      properties:
+        id: { $ref: '#/components/schemas/PublicId' }
+        proof: { type: integer, enum: [0, 1], description: 1 indicates a public image. }
+        at: { type: integer, description: UTC day since the Unix epoch. }
+        character: { type: string, description: Battle style ID. }
+        mode: { $ref: '#/components/schemas/Mode' }
+        win: { type: [integer, 'null'], enum: [0, 1, null], description: 1 for a win and 0 for a loss. }
+        kos: { $ref: '#/components/schemas/Counter' }
+        koAssists: { $ref: '#/components/schemas/Counter' }
+        deaths: { $ref: '#/components/schemas/Counter' }
+        revives: { $ref: '#/components/schemas/Counter' }
+        damage: { $ref: '#/components/schemas/Counter' }
+        recovery: { $ref: '#/components/schemas/Counter' }
+        seconds: { $ref: '#/components/schemas/Counter', description: Survival time in seconds. }
+        duration: { type: [number, 'null'], description: Match duration. Public samples showed null. }
+        pair: { type: [string, 'null'], description: Two tuning IDs joined with +. Empty means no tunings. Null means unknown. }
+        tier: { type: [string, 'null'] }
+        teamSize: { type: [integer, 'null'] }
+        trace:
+          oneOf:
+            - $ref: '#/components/schemas/Trace'
+            - type: 'null'
+        lives:
+          type: [array, 'null']
+          description: Alternating deaths and revives from the first HUD reading.
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            prefixItems:
+              - { type: integer, description: Elapsed seconds. }
+              - { type: integer, enum: [0, 1], description: 0 for death and 1 for revival. }
+        minutesAgo: { type: [integer, 'null'], description: Minutes since sharing when available. }
     Counter:
       type: [integer, 'null']
       description: A recorded count or null when unavailable.
