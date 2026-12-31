@@ -32,6 +32,36 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Catalog' }
+  /api/roster:
+    get:
+      tags: [Reference]
+      summary: Read the season roster
+      operationId: getRoster
+      security: []
+      responses:
+        '200':
+          description: Merge entries into the base catalog by ID.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Roster' }
+  /api/roster/{asset}:
+    get:
+      tags: [Reference]
+      summary: Download roster artwork
+      operationId: getRosterAsset
+      security: []
+      parameters:
+        - name: asset
+          in: path
+          required: true
+          description: Use the art, hud or icon key from a roster entry.
+          schema: { type: string }
+          example: ur-12-skill
+      responses:
+        '2XX':
+          description: The desktop client reads PNG bytes.
+          content:
+            image/png: {}
 components:
   schemas:
     Catalog:
@@ -65,3 +95,28 @@ components:
               prefixItems:
                 - { type: string, description: SVG element name }
                 - { type: object, description: SVG attributes }
+    Roster:
+      type: object
+      required: [schema, checked, entries]
+      properties:
+        schema: { type: integer, const: 1 }
+        checked: { type: integer, format: int64, description: Last check in Unix milliseconds. }
+        attempted: { type: integer, format: int64, description: Last attempt in Unix milliseconds. }
+        entries:
+          type: array
+          items:
+            type: object
+            required: [id, release]
+            properties:
+              key: { type: string }
+              id: { type: string, description: Battle style ID. }
+              name: { type: string }
+              style: { type: string }
+              role: { type: string }
+              side: { type: string, enum: [H, V] }
+              release: { type: integer, format: int64, description: Unix milliseconds. }
+              skill: { type: string, description: Special tuning ID. }
+              tuning: { type: string, description: Special tuning display name. }
+              art: { type: string }
+              hud: { type: string }
+              icon: { type: string }
