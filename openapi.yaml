@@ -165,6 +165,47 @@ paths:
     parameters:
       - $ref: '#/components/parameters/Lab'
       - $ref: '#/components/parameters/Version'
+    post:
+      tags: [Desktop]
+      summary: Submit a verified result for publication
+      operationId: submitMatch
+      security: [{ Device: [] }]
+      description: |
+        After version and identity checks, send the confirmed match and keep its
+        submission ID for withdrawal. Use the returned ID to upload proof, then
+        optional HUD evidence. Local edits leave the submitted snapshot intact.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Submission' }
+            example:
+              id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+              at: 20089
+              character: deku
+              mode: Ranked
+              win: true
+              kos: 2
+              damage: 1800
+              recovery: 120
+              seconds: 360
+              pair: [annihilation, willpower]
+              duration: null
+              client: 1.5.2-community.4
+              quality: auto-consensus
+              tier: Pro
+      responses:
+        '2XX':
+          description: Receipt for the image uploads.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { $ref: '#/components/schemas/PublicId' }
+        default:
+          $ref: '#/components/responses/SyncFailure'
     delete:
       tags: [Desktop]
       summary: Withdraw a previously submitted result
@@ -275,3 +316,51 @@ components:
               art: { type: string }
               hud: { type: string }
               icon: { type: string }
+    Mode:
+      type: string
+      enum: [Ranked, Unranked]
+    Submission:
+      type: object
+      description: |
+        These constraints describe the desktop sender. It includes optional
+        counters only when confirmed. Deaths equal revives or exceed them by one.
+      dependentRequired:
+        deaths: [revives]
+        revives: [deaths]
+      if:
+        properties:
+          mode: { const: Ranked }
+      then:
+        properties:
+          teamSize: false
+      else:
+        properties:
+          tier: false
+      required: [id, at, character, mode, win, kos, damage, recovery, seconds, pair, duration, client, quality]
+      properties:
+        id: { $ref: '#/components/schemas/SubmissionId' }
+        at: { type: integer, description: UTC day since the Unix epoch. }
+        character: { type: string, description: Battle style ID. }
+        mode: { $ref: '#/components/schemas/Mode' }
+        win: { type: boolean }
+        kos: { type: integer, minimum: 0 }
+        damage: { type: integer, minimum: 0 }
+        recovery: { type: integer, minimum: 0, description: Teammates Recovered points. }
+        seconds: { type: integer, minimum: 1, description: Survival time in seconds. }
+        pair:
+          type: array
+          description: Sorted tuning IDs. Send an empty array for verified empty slots.
+          uniqueItems: true
+          items: { type: string }
+          oneOf:
+            - maxItems: 0
+            - minItems: 2
+              maxItems: 2
+        duration: { type: 'null' }
+        client: { type: string, description: Same version as x-lab-version. }
+        quality: { type: string, const: auto-consensus }
+        deaths: { type: integer, minimum: 0, maximum: 40 }
+        revives: { type: integer, minimum: 0, maximum: 40 }
+        koAssists: { type: integer, minimum: 0, maximum: 99 }
+        tier: { type: string, description: Ranked tier. }
+        teamSize: { type: integer, enum: [1, 2, 3], description: Unranked team size. }
