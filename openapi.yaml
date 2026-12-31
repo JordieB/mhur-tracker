@@ -62,6 +62,71 @@ paths:
           description: The desktop client reads PNG bytes.
           content:
             image/png: {}
+  /api/stats:
+    get:
+      tags: [Community]
+      summary: Browse community results and performance trends
+      operationId: getStats
+      security: []
+      description: |
+        With no filters, the observed response covered 14 days in All mode.
+        Choose season or days. For example, use /api/stats?season=current&mode=Ranked
+        or /api/stats?days=7&mode=Unranked&size=3. The first response includes
+        recent results. Repeat the filters with recentPage=2 and the original
+        before value to get just the next page. Keep that value for subsequent
+        pages. Divide the selected character's n by pageSize and round up for
+        the page count. With no style selected, use all.n as the numerator.
+      parameters:
+        - name: season
+          in: query
+          description: Use current or an ID from seasons.
+          schema: { type: string }
+          example: current
+        - name: days
+          in: query
+          description: Rolling window in days.
+          schema: { type: integer, enum: [7, 14, 30] }
+          example: 7
+        - name: mode
+          in: query
+          description: Queue selection. The website starts in Ranked.
+          schema: { type: string, enum: [All, Ranked, Unranked] }
+          example: Ranked
+        - name: tier
+          in: query
+          description: Ranked tier. An empty value selects all ranks.
+          allowEmptyValue: true
+          schema: { type: string, enum: ['', Beginner, Amateur, Pro, Expert, Ace] }
+        - name: size
+          in: query
+          description: Unranked team size. An empty value selects all sizes.
+          allowEmptyValue: true
+          schema: { type: string, enum: ['', '1', '2', '3'] }
+        - name: style
+          in: query
+          description: Battle style ID for recent results, tuning statistics and timeline. Empty selects all styles.
+          allowEmptyValue: true
+          schema: { type: string }
+          example: deku
+        - name: recentPage
+          in: query
+          description: One-based page number. Send with before.
+          schema: { type: integer, minimum: 1 }
+          example: 2
+        - name: before
+          in: query
+          description: Copy the first response's cutoff in Unix milliseconds.
+          schema: { type: integer, format: int64 }
+          example: 1735689600000
+      responses:
+        '200':
+          description: Full statistics or a page containing only recent results.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Statistics'
+                  - $ref: '#/components/schemas/RecentPage'
   /api/proof/{id}:
     get:
       tags: [Community]
