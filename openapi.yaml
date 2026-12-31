@@ -194,6 +194,8 @@ paths:
               client: 1.5.2-community.4
               quality: auto-consensus
               tier: Pro
+              trace: [[0, 0, 0], [30, 0, 180], [50, 1, 1]]
+              timeline: [[0, 0, 0, null], [1, 180, 1, null]]
       responses:
         '2XX':
           description: Receipt for the image uploads.
@@ -316,9 +318,28 @@ components:
               art: { type: string }
               hud: { type: string }
               icon: { type: string }
+    Counter:
+      type: [integer, 'null']
+      description: A recorded count or null when unavailable.
     Mode:
       type: string
       enum: [Ranked, Unranked]
+    Trace:
+      type: array
+      description: |
+        Cumulative counter changes since the first HUD reading, in time order.
+        For each counter, seconds and values strictly increase. Values stay
+        within the final match totals. The desktop sends up to 602 rows.
+      minItems: 1
+      maxItems: 602
+      items:
+        type: array
+        minItems: 3
+        maxItems: 3
+        prefixItems:
+          - { type: integer, minimum: 0, maximum: 3600, description: Elapsed seconds. }
+          - { type: integer, enum: [0, 1], description: 0 for damage and 1 for KOs. }
+          - { type: integer, minimum: 0, description: Cumulative value. }
     Submission:
       type: object
       description: |
@@ -362,5 +383,26 @@ components:
         deaths: { type: integer, minimum: 0, maximum: 40 }
         revives: { type: integer, minimum: 0, maximum: 40 }
         koAssists: { type: integer, minimum: 0, maximum: 99 }
+        trace: { $ref: '#/components/schemas/Trace' }
+        timeline:
+          type: array
+          description: |
+            Minutes increase strictly. Every row includes at least one measured
+            counter. Each cumulative counter can stay level or rise up to its
+            final total. The client uses 99 as the assist ceiling when the
+            final assist count is unavailable.
+          minItems: 1
+          maxItems: 61
+          items:
+            type: array
+            minItems: 4
+            maxItems: 4
+            prefixItems:
+              - { type: integer, minimum: 0, maximum: 60, description: Elapsed minute. }
+              - { $ref: '#/components/schemas/Counter', minimum: 0, description: Damage. }
+              - { $ref: '#/components/schemas/Counter', minimum: 0, description: KOs. }
+              - { $ref: '#/components/schemas/Counter', minimum: 0, maximum: 99, description: KO assists. }
+            contains: { type: integer }
+            minContains: 2
         tier: { type: string, description: Ranked tier. }
         teamSize: { type: integer, enum: [1, 2, 3], description: Unranked team size. }
