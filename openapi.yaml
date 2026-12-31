@@ -62,7 +62,74 @@ paths:
           description: The desktop client reads PNG bytes.
           content:
             image/png: {}
+  /api/device:
+    post:
+      tags: [Desktop]
+      summary: Pair a new installation
+      operationId: createDevice
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Lab'
+        - $ref: '#/components/parameters/Version'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, maxProperties: 0 }
+            example: {}
+      responses:
+        '2XX':
+          description: Store the token securely and use it for authenticated desktop requests.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token: { type: string, pattern: '^[a-f0-9]{64}$', readOnly: true }
+        default:
+          description: Pairing failed. The desktop client suggests retrying in a minute.
+  /api/version:
+    get:
+      tags: [Desktop]
+      summary: Check the sharing version and device identity
+      operationId: getVersion
+      security: [{ Device: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Lab'
+        - $ref: '#/components/parameters/Version'
+      description: The client stops sharing if the version differs or the account changes.
+      responses:
+        '2XX':
+          description: Expected sharing version and stable account identifier.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, account]
+                properties:
+                  version: { type: string, example: 1.5.2-community.4 }
+                  account: { type: string, pattern: '^[a-f0-9]{64}$', description: Key used to derive submission IDs. }
+        default:
+          description: The desktop client stops the connection attempt.
 components:
+  securitySchemes:
+    Device:
+      type: http
+      scheme: bearer
+      description: Use the token returned by device pairing.
+  parameters:
+    Lab:
+      name: x-rumble-lab
+      in: header
+      required: true
+      schema: { type: string, const: '1' }
+    Version:
+      name: x-lab-version
+      in: header
+      required: true
+      description: Desktop sharing protocol version.
+      schema: { type: string, example: 1.5.2-community.4 }
   schemas:
     Catalog:
       type: object
