@@ -1,0 +1,67 @@
+openapi: 3.1.1
+info:
+  title: MHUR Tracker Community API
+  version: '0.1.0'
+  description: |
+    Public statistics, reporting and desktop sharing for My Hero Ultra Rumble.
+    The website and anonymous reads inform the statistics and roster schemas.
+    Desktop operations follow community.cjs and roster.cjs at revision
+    400261df811ea5f8b5fc14d79bcfc85a933a1e78. Headers, upload limits and
+    failure handling describe client behavior. Server validation may vary.
+    The document version tracks this reference. The desktop sends its own sharing
+    version in x-lab-version. Examples are synthetic. Moderator tools are outside this reference.
+servers:
+  - url: https://mhur-tracker.rumble-stats.workers.dev
+tags:
+  - name: Reference
+    description: Resolve battle styles, special tunings and artwork.
+  - name: Community
+    description: Browse player results and report issues.
+  - name: Desktop
+    description: Pair a device, share verified results and withdraw them.
+paths:
+  /catalog.json:
+    get:
+      tags: [Reference]
+      summary: Look up the base catalog and interface icons
+      operationId: getCatalog
+      security: []
+      responses:
+        '200':
+          description: Maps keyed by battle style ID, tuning ID and icon name.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Catalog' }
+components:
+  schemas:
+    Catalog:
+      type: object
+      required: [chars, specials, icons]
+      properties:
+        chars:
+          type: object
+          additionalProperties:
+            type: object
+            required: [name, style, role]
+            properties:
+              name: { type: string }
+              style: { type: string }
+              role: { type: string }
+        specials:
+          type: object
+          additionalProperties:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string }
+        icons:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: array
+              minItems: 2
+              maxItems: 2
+              prefixItems:
+                - { type: string, description: SVG element name }
+                - { type: object, description: SVG attributes }
