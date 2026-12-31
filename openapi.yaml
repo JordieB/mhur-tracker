@@ -370,6 +370,55 @@ components:
               art: { type: string }
               hud: { type: string }
               icon: { type: string }
+    Statistics:
+      type: object
+      description: |
+        Each match counts one contributed player result. The style filter scopes
+        recent matches, tunings, pairs and tagged results. Character rows and
+        overall totals cover the broader selection. A style can add a timeline
+        and restrict phase breakdowns to the selected character.
+      required: [start, days, mode, style, all, tagged, characters, tunings, pairs,
+        admin, reasons, recent, pageSize, before, version, season, period, seasons]
+      properties:
+        start: { type: integer, description: First UTC day counted from the Unix epoch. }
+        days: { type: integer, description: Length of the returned window in days. }
+        mode: { type: string, enum: [All, Ranked, Unranked] }
+        style: { type: string, description: Selected style ID or an empty string. }
+        all: { $ref: '#/components/schemas/Aggregate' }
+        tagged:
+          $ref: '#/components/schemas/Aggregate'
+          description: Matches with a complete special tuning pair.
+        characters:
+          type: array
+          items: { $ref: '#/components/schemas/Aggregate' }
+        tunings:
+          type: array
+          description: Each complete pair contributes to both individual tunings.
+          items: { $ref: '#/components/schemas/Aggregate' }
+        pairs:
+          type: array
+          items: { $ref: '#/components/schemas/Aggregate' }
+        timeline: { $ref: '#/components/schemas/Timeline' }
+        admin: { type: boolean }
+        reasons:
+          type: array
+          description: Report choices accepted by the website.
+          items: { type: string }
+        recent: { $ref: '#/components/schemas/Results' }
+        pageSize: { type: integer, example: 10 }
+        before: { type: integer, format: int64, description: Pagination cutoff in Unix milliseconds. }
+        version: { type: string, description: Community sharing version. }
+        season: { $ref: '#/components/schemas/Roster' }
+        period: { type: [string, 'null'], description: Resolved season ID or null for a day window. }
+        seasons:
+          type: array
+          description: The site treats the first entry as the current season.
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string, example: s20 }
+              name: { type: string }
     RecentPage:
       type: object
       required: [recent]
@@ -513,6 +562,39 @@ components:
         - { type: integer, description: Matches with deaths measured }
       examples:
         - [2, 1, 5, 3000, 700, 120, 1, 2, 1, 0, 2]
+    Timeline:
+      type: object
+      required: [matches, points, milestones]
+      properties:
+        matches: { type: integer, description: Results with minute observations. }
+        points:
+          type: array
+          items:
+            type: array
+            description: Minute, damage, KOs and KO assists. Each counter has its own sample size.
+            minItems: 4
+            maxItems: 4
+            prefixItems:
+              - { type: integer }
+              - { $ref: '#/components/schemas/Reading' }
+              - { $ref: '#/components/schemas/Reading' }
+              - { $ref: '#/components/schemas/Reading' }
+        milestones:
+          type: array
+          items:
+            type: array
+            description: Rounded mean elapsed seconds, cumulative KO count and sample size.
+            minItems: 3
+            maxItems: 3
+            items: { type: integer }
+    Reading:
+      type: array
+      description: Mean cumulative value and observation count.
+      minItems: 2
+      maxItems: 2
+      prefixItems:
+        - { $ref: '#/components/schemas/Average' }
+        - { type: integer }
     Trace:
       type: array
       description: |
