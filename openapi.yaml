@@ -442,9 +442,77 @@ components:
     Counter:
       type: [integer, 'null']
       description: A recorded count or null when unavailable.
+    Average:
+      type: [number, 'null']
+      description: Mean over measured observations or null without a sample.
     Mode:
       type: string
       enum: [Ranked, Unranked]
+    Aggregate:
+      type: object
+      description: Rates use percentages. Means use only matches with that measurement.
+      required: [id, n, alive, timed, players, wins, losses, win, low, high, deaths,
+        deathMatches, avgDeaths, revives, avgRevives, eligible, pick, assistMatches,
+        koAssists, kos, damage, recovery, seconds]
+      properties:
+        id: { type: string, description: 'Overall or tagged group, style ID, tuning ID or plus-joined pair.' }
+        n: { type: integer, description: Player results. }
+        alive: { type: [number, 'null'], description: Mean percentage of match time alive when both times are recorded. }
+        timed: { type: integer, description: Results with timing data for alive. }
+        players: { type: integer, description: Distinct paired installations. }
+        wins: { type: integer }
+        losses: { type: integer }
+        win: { type: [number, 'null'], description: Win percentage. }
+        low: { type: [number, 'null'], description: Lower 95% Wilson bound in percent. }
+        high: { type: [number, 'null'], description: Upper win rate bound in percent. }
+        deaths: { $ref: '#/components/schemas/Counter' }
+        deathMatches: { type: integer, description: Sample size for deaths and revives. }
+        avgDeaths: { $ref: '#/components/schemas/Average' }
+        revives: { $ref: '#/components/schemas/Counter' }
+        avgRevives: { $ref: '#/components/schemas/Average' }
+        eligible: { type: boolean, description: Ranking eligibility. }
+        pick: { type: [number, 'null'], description: Share of the relevant sample in percent. }
+        assistMatches: { type: integer, description: Sample size for KO assists. }
+        koAssists: { $ref: '#/components/schemas/Average' }
+        kos: { $ref: '#/components/schemas/Average' }
+        damage: { $ref: '#/components/schemas/Average' }
+        recovery: { $ref: '#/components/schemas/Average' }
+        seconds: { $ref: '#/components/schemas/Average', description: Mean survival time in seconds. }
+        series:
+          type: array
+          description: Daily totals beginning on start. Overall, tagged and character rows include these.
+          items: { $ref: '#/components/schemas/DailyTotals' }
+        phases:
+          type: array
+          description: Per-minute gains from consecutive HUD readings for a battle style.
+          items:
+            type: object
+            required: [id, n, minutes, damage, kos]
+            properties:
+              id: { type: string, enum: [early, mid, late], description: 'Starting minutes 0-4, 5-9 and 10 onward.' }
+              n: { type: integer, description: Contributing results. }
+              minutes: { type: integer, description: Usable minute intervals. }
+              damage: { $ref: '#/components/schemas/Average' }
+              kos: { $ref: '#/components/schemas/Average' }
+    DailyTotals:
+      type: array
+      description: Daily counts and sums in chart order.
+      minItems: 11
+      maxItems: 11
+      prefixItems:
+        - { type: integer, description: Matches }
+        - { type: integer, description: Wins }
+        - { type: integer, description: KOs }
+        - { type: integer, description: Damage }
+        - { type: integer, description: Survival seconds }
+        - { type: integer, description: Recovery points }
+        - { type: integer, description: KO assists }
+        - { type: integer, description: Matches with assists measured }
+        - { type: integer, description: Deaths }
+        - { type: integer, description: Revives }
+        - { type: integer, description: Matches with deaths measured }
+      examples:
+        - [2, 1, 5, 3000, 700, 120, 1, 2, 1, 0, 2]
     Trace:
       type: array
       description: |
