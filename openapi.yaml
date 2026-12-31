@@ -79,6 +79,52 @@ paths:
           description: Public result image.
           content:
             image/webp: {}
+    put:
+      tags: [Desktop]
+      summary: Publish cropped Battle and Support panels
+      operationId: putProof
+      security: [{ Device: [] }]
+      parameters:
+        - $ref: '#/components/parameters/UploadId'
+        - $ref: '#/components/parameters/Lab'
+        - $ref: '#/components/parameters/Version'
+      description: |
+        The desktop client queues 32 to 220000 bytes. Send only the public panels.
+        On 410, 415 or 422 the client queues withdrawal using the original submission ID.
+        It retries other failures.
+      requestBody:
+        required: true
+        content:
+          image/webp: {}
+      responses:
+        '2XX':
+          description: The client marks the match as published.
+        default:
+          description: The client checks the status and ignores the response body.
+  /api/hud/{id}:
+    put:
+      tags: [Desktop]
+      summary: Attach optional evidence for moderators
+      operationId: putHud
+      security: [{ Device: [] }]
+      parameters:
+        - $ref: '#/components/parameters/UploadId'
+        - $ref: '#/components/parameters/Lab'
+        - $ref: '#/components/parameters/Version'
+      description: |
+        After public proof succeeds, send the cropped portrait, tuning icons, levels
+        and rank badge for moderator review. The client queues 32 to 32768 bytes.
+        It drops this evidence on 403, 404, 409, 410, 413, 415 or 422 and retries
+        other failures independently.
+      requestBody:
+        required: true
+        content:
+          image/webp: {}
+      responses:
+        '2XX':
+          description: The client clears the pending evidence.
+        default:
+          description: The client checks the status and ignores the response body.
   /api/reports:
     post:
       tags: [Community]
@@ -248,6 +294,12 @@ components:
       required: true
       description: Desktop sharing protocol version.
       schema: { type: string, example: 1.5.2-community.4 }
+    UploadId:
+      name: id
+      in: path
+      required: true
+      description: Use the ID returned by submitMatch.
+      schema: { $ref: '#/components/schemas/PublicId' }
   responses:
     SyncFailure:
       description: |
